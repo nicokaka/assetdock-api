@@ -24,10 +24,10 @@ public class OrganizationQueryService {
 
 	@Transactional(readOnly = true)
 	public OrganizationView getOrganization(AuthenticatedUserPrincipal actor, UUID organizationId) {
+		tenantAccessService.requireOrganizationReadAccess(actor, organizationId);
+
 		Organization organization = organizationRepository.findById(organizationId)
 			.orElseThrow(OrganizationNotFoundException::new);
-
-		tenantAccessService.requireOrganizationReadAccess(actor, organization.id());
 
 		return new OrganizationView(
 			organization.id(),
