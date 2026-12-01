@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -38,6 +40,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -45,6 +48,7 @@ import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalExceptionHandler {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
@@ -64,6 +68,34 @@ public class GlobalExceptionHandler {
 			.getFieldErrors()
 			.stream()
 			.map(this::toViolation)
+			.toList();
+
+		ProblemDetail problemDetail = problemDetailFactory.create(
+			HttpStatus.BAD_REQUEST,
+			"Validation failed",
+			"One or more request fields are invalid.",
+			"urn:assetdock:problem:validation-error",
+			extractPath(request),
+			Map.of("violations", violations)
+		);
+
+		return ResponseEntity.badRequest().body(problemDetail);
+	}
+
+	@ExceptionHandler(HandlerMethodValidationException.class)
+	ResponseEntity<ProblemDetail> handleHandlerMethodValidation(
+		HandlerMethodValidationException exception,
+		WebRequest request
+	) {
+		List<ValidationViolation> violations = exception.getParameterValidationResults()
+			.stream()
+			.flatMap(result -> result.getResolvableErrors().stream().map(error -> {
+				String field = error instanceof FieldError fieldError
+					? fieldError.getField()
+					: result.getMethodParameter().getParameterName();
+				String message = error.getDefaultMessage() != null ? error.getDefaultMessage() : "Invalid value";
+				return new ValidationViolation(field != null ? field : "request", message);
+			}))
 			.toList();
 
 		ProblemDetail problemDetail = problemDetailFactory.create(
