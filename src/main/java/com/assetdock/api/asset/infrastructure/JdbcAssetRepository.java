@@ -4,6 +4,7 @@ import com.assetdock.api.asset.domain.Asset;
 import com.assetdock.api.asset.domain.AssetRepository;
 import com.assetdock.api.asset.domain.AssetStatus;
 import com.assetdock.api.common.infrastructure.JdbcColumnReaders;
+import com.assetdock.api.common.query.SearchSqlUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -108,7 +109,8 @@ public class JdbcAssetRepository implements AssetRepository {
 	@Override
 	public List<Asset> findAllPaginated(UUID organizationId, int limit, int offset, String status, String search, UUID categoryId, UUID locationId) {
 		StringBuilder sql = new StringBuilder(baseSelect() + " WHERE a.organization_id = :organizationId ");
-		
+		boolean hasSearch = search != null && !search.isBlank();
+
 		if (status != null && !status.isBlank()) {
 			if ("OPERATIONAL".equalsIgnoreCase(status)) {
 				sql.append(" AND a.status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
@@ -116,9 +118,15 @@ public class JdbcAssetRepository implements AssetRepository {
 				sql.append(" AND a.status = CAST(:status AS asset_status) ");
 			}
 		}
-		
-		if (search != null && !search.isBlank()) {
-			sql.append(" AND (a.asset_tag ILIKE :search OR a.display_name ILIKE :search OR a.serial_number ILIKE :search OR a.hostname ILIKE :search) ");
+
+		if (hasSearch) {
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(a.asset_tag, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.display_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.serial_number, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.hostname, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(p.full_name, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 
 		if (categoryId != null) {
@@ -128,8 +136,14 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (locationId != null) {
 			sql.append(" AND a.current_location_id = :locationId ");
 		}
-		
-		sql.append(" ORDER BY a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+
+		if (hasSearch) {
+			sql.append(" ORDER BY CASE WHEN LOWER(a.asset_tag) = LOWER(:rawSearch) THEN 0 ")
+				.append("WHEN LOWER(a.asset_tag) LIKE LOWER(:prefixSearch) ESCAPE '\\' THEN 1 ELSE 2 END, ")
+				.append("a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+		} else {
+			sql.append(" ORDER BY a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+		}
 
 		var statement = jdbcClient.sql(sql.toString())
 			.param("organizationId", organizationId)
@@ -139,9 +153,12 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (status != null && !status.isBlank() && !"OPERATIONAL".equalsIgnoreCase(status)) {
 			statement = statement.param("status", status);
 		}
-		
-		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+
+		if (hasSearch) {
+			statement = statement
+				.param("search", SearchSqlUtils.toContainsPattern(search))
+				.param("rawSearch", search.trim())
+				.param("prefixSearch", SearchSqlUtils.toPrefixPattern(search));
 		}
 
 		if (categoryId != null) {
@@ -157,26 +174,35 @@ public class JdbcAssetRepository implements AssetRepository {
 
 	@Override
 	public long countForOrganization(UUID organizationId, String status, String search, UUID categoryId, UUID locationId) {
-		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM assets WHERE organization_id = :organizationId ");
-		
+		StringBuilder sql = new StringBuilder(
+			"SELECT COUNT(*) FROM assets a LEFT JOIN people p ON a.current_assigned_person_id = p.id WHERE a.organization_id = :organizationId "
+		);
+		boolean hasSearch = search != null && !search.isBlank();
+
 		if (status != null && !status.isBlank()) {
 			if ("OPERATIONAL".equalsIgnoreCase(status)) {
-				sql.append(" AND status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
+				sql.append(" AND a.status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
 			} else {
-				sql.append(" AND status = CAST(:status AS asset_status) ");
+				sql.append(" AND a.status = CAST(:status AS asset_status) ");
 			}
 		}
-		
-		if (search != null && !search.isBlank()) {
-			sql.append(" AND (asset_tag ILIKE :search OR display_name ILIKE :search OR serial_number ILIKE :search OR hostname ILIKE :search) ");
+
+		if (hasSearch) {
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(a.asset_tag, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.display_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.serial_number, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.hostname, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(p.full_name, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 
 		if (categoryId != null) {
-			sql.append(" AND category_id = :categoryId ");
+			sql.append(" AND a.category_id = :categoryId ");
 		}
 
 		if (locationId != null) {
-			sql.append(" AND current_location_id = :locationId ");
+			sql.append(" AND a.current_location_id = :locationId ");
 		}
 
 		var statement = jdbcClient.sql(sql.toString())
@@ -185,9 +211,9 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (status != null && !status.isBlank() && !"OPERATIONAL".equalsIgnoreCase(status)) {
 			statement = statement.param("status", status);
 		}
-		
-		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+
+		if (hasSearch) {
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (categoryId != null) {
@@ -205,7 +231,8 @@ public class JdbcAssetRepository implements AssetRepository {
 	@Override
 	public List<Asset> findAllPaginatedGlobally(int limit, int offset, String status, String search, UUID categoryId, UUID locationId) {
 		StringBuilder sql = new StringBuilder(baseSelect() + " WHERE 1=1 ");
-		
+		boolean hasSearch = search != null && !search.isBlank();
+
 		if (status != null && !status.isBlank()) {
 			if ("OPERATIONAL".equalsIgnoreCase(status)) {
 				sql.append(" AND a.status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
@@ -213,9 +240,15 @@ public class JdbcAssetRepository implements AssetRepository {
 				sql.append(" AND a.status = CAST(:status AS asset_status) ");
 			}
 		}
-		
-		if (search != null && !search.isBlank()) {
-			sql.append(" AND (a.asset_tag ILIKE :search OR a.display_name ILIKE :search OR a.serial_number ILIKE :search OR a.hostname ILIKE :search) ");
+
+		if (hasSearch) {
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(a.asset_tag, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.display_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.serial_number, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.hostname, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(p.full_name, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 
 		if (categoryId != null) {
@@ -225,8 +258,14 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (locationId != null) {
 			sql.append(" AND a.current_location_id = :locationId ");
 		}
-		
-		sql.append(" ORDER BY a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+
+		if (hasSearch) {
+			sql.append(" ORDER BY CASE WHEN LOWER(a.asset_tag) = LOWER(:rawSearch) THEN 0 ")
+				.append("WHEN LOWER(a.asset_tag) LIKE LOWER(:prefixSearch) ESCAPE '\\' THEN 1 ELSE 2 END, ")
+				.append("a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+		} else {
+			sql.append(" ORDER BY a.display_name, a.asset_tag LIMIT :limit OFFSET :offset");
+		}
 
 		var statement = jdbcClient.sql(sql.toString())
 			.param("limit", limit)
@@ -235,9 +274,12 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (status != null && !status.isBlank() && !"OPERATIONAL".equalsIgnoreCase(status)) {
 			statement = statement.param("status", status);
 		}
-		
-		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+
+		if (hasSearch) {
+			statement = statement
+				.param("search", SearchSqlUtils.toContainsPattern(search))
+				.param("rawSearch", search.trim())
+				.param("prefixSearch", SearchSqlUtils.toPrefixPattern(search));
 		}
 
 		if (categoryId != null) {
@@ -253,26 +295,35 @@ public class JdbcAssetRepository implements AssetRepository {
 
 	@Override
 	public long countGlobally(String status, String search, UUID categoryId, UUID locationId) {
-		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM assets WHERE 1=1 ");
-		
+		StringBuilder sql = new StringBuilder(
+			"SELECT COUNT(*) FROM assets a LEFT JOIN people p ON a.current_assigned_person_id = p.id WHERE 1=1 "
+		);
+		boolean hasSearch = search != null && !search.isBlank();
+
 		if (status != null && !status.isBlank()) {
 			if ("OPERATIONAL".equalsIgnoreCase(status)) {
-				sql.append(" AND status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
+				sql.append(" AND a.status IN (CAST('ASSIGNED' AS asset_status), CAST('IN_STOCK' AS asset_status)) ");
 			} else {
-				sql.append(" AND status = CAST(:status AS asset_status) ");
+				sql.append(" AND a.status = CAST(:status AS asset_status) ");
 			}
 		}
-		
-		if (search != null && !search.isBlank()) {
-			sql.append(" AND (asset_tag ILIKE :search OR display_name ILIKE :search OR serial_number ILIKE :search OR hostname ILIKE :search) ");
+
+		if (hasSearch) {
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(a.asset_tag, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.display_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.serial_number, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(a.hostname, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(p.full_name, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 
 		if (categoryId != null) {
-			sql.append(" AND category_id = :categoryId ");
+			sql.append(" AND a.category_id = :categoryId ");
 		}
 
 		if (locationId != null) {
-			sql.append(" AND current_location_id = :locationId ");
+			sql.append(" AND a.current_location_id = :locationId ");
 		}
 
 		var statement = jdbcClient.sql(sql.toString());
@@ -280,9 +331,9 @@ public class JdbcAssetRepository implements AssetRepository {
 		if (status != null && !status.isBlank() && !"OPERATIONAL".equalsIgnoreCase(status)) {
 			statement = statement.param("status", status);
 		}
-		
-		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+
+		if (hasSearch) {
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (categoryId != null) {

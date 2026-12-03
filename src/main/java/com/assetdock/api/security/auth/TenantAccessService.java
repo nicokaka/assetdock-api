@@ -96,6 +96,22 @@ public class TenantAccessService {
 		}
 	}
 
+	public void requireAssetExportAccess(AuthenticatedUserPrincipal actor, UUID targetOrganizationId) {
+		if (actor.isSuperAdmin()) {
+			return;
+		}
+
+		if (!actor.hasRole(UserRole.ORG_ADMIN)
+			&& !actor.hasRole(UserRole.ASSET_MANAGER)
+			&& !actor.hasRole(UserRole.AUDITOR)) {
+			throw new AccessDeniedException("You do not have permission to export assets.");
+		}
+
+		if (actor.organizationId() == null || !actor.organizationId().equals(targetOrganizationId)) {
+			throw new AccessDeniedException("Cross-tenant access is not allowed.");
+		}
+	}
+
 	public void requireAssetWriteAccess(AuthenticatedUserPrincipal actor, UUID targetOrganizationId) {
 		if (actor.isSuperAdmin()) {
 			return;

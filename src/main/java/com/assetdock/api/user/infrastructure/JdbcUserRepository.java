@@ -5,6 +5,7 @@ import com.assetdock.api.user.domain.UserRepository;
 import com.assetdock.api.user.domain.UserRole;
 import com.assetdock.api.user.domain.UserStatus;
 import com.assetdock.api.common.infrastructure.JdbcColumnReaders;
+import com.assetdock.api.common.query.SearchSqlUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -70,7 +71,7 @@ public class JdbcUserRepository implements UserRepository {
 		StringBuilder sql = new StringBuilder(baseSelect() + " WHERE organization_id = :organizationId ");
 
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search) ");
+			sql.append(" AND (unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\') ");
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -89,7 +90,7 @@ public class JdbcUserRepository implements UserRepository {
 			.param("offset", offset);
 
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -109,7 +110,7 @@ public class JdbcUserRepository implements UserRepository {
 		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM users WHERE organization_id = :organizationId ");
 
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search) ");
+			sql.append(" AND (unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\') ");
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -124,7 +125,7 @@ public class JdbcUserRepository implements UserRepository {
 			.param("organizationId", organizationId);
 
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -144,7 +145,7 @@ public class JdbcUserRepository implements UserRepository {
 		StringBuilder sql = new StringBuilder(baseSelect() + " WHERE 1=1 ");
 
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search) ");
+			sql.append(" AND (unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\') ");
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -162,7 +163,7 @@ public class JdbcUserRepository implements UserRepository {
 			.param("offset", offset);
 
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -182,7 +183,7 @@ public class JdbcUserRepository implements UserRepository {
 		StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM users WHERE 1=1 ");
 
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search) ");
+			sql.append(" AND (unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\') ");
 		}
 
 		if (status != null && !status.isBlank()) {
@@ -196,7 +197,7 @@ public class JdbcUserRepository implements UserRepository {
 		var statement = jdbcClient.sql(sql.toString());
 
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		if (status != null && !status.isBlank()) {

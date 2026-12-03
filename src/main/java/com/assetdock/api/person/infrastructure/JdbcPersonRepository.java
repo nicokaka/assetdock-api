@@ -3,6 +3,7 @@ package com.assetdock.api.person.infrastructure;
 import com.assetdock.api.person.domain.Person;
 import com.assetdock.api.person.domain.PersonRepository;
 import com.assetdock.api.common.infrastructure.JdbcColumnReaders;
+import com.assetdock.api.common.query.SearchSqlUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -88,7 +89,11 @@ public class JdbcPersonRepository implements PersonRepository {
 		}
 		
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search OR department ILIKE :search) ");
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(department, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 		
 		sql.append(" ORDER BY full_name, id LIMIT :limit OFFSET :offset");
@@ -103,7 +108,7 @@ public class JdbcPersonRepository implements PersonRepository {
 		}
 		
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		return statement.query(this::mapPerson).list();
@@ -118,7 +123,11 @@ public class JdbcPersonRepository implements PersonRepository {
 		}
 		
 		if (search != null && !search.isBlank()) {
-			sql.append(" AND (full_name ILIKE :search OR email ILIKE :search OR department ILIKE :search) ");
+			sql.append(" AND (")
+				.append("unaccent(COALESCE(full_name, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(email, '')) ILIKE unaccent(:search) ESCAPE '\\' ")
+				.append("OR unaccent(COALESCE(department, '')) ILIKE unaccent(:search) ESCAPE '\\'")
+				.append(") ");
 		}
 
 		var statement = jdbcClient.sql(sql.toString())
@@ -129,7 +138,7 @@ public class JdbcPersonRepository implements PersonRepository {
 		}
 		
 		if (search != null && !search.isBlank()) {
-			statement = statement.param("search", "%" + search + "%");
+			statement = statement.param("search", SearchSqlUtils.toContainsPattern(search));
 		}
 
 		Long count = statement.query(Long.class).single();
