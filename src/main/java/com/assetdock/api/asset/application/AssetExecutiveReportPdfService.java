@@ -31,19 +31,24 @@ public class AssetExecutiveReportPdfService {
 
 	private static final float PAGE_WIDTH = PDRectangle.A4.getHeight();  // ~841.89pt (Landscape)
 	private static final float PAGE_HEIGHT = PDRectangle.A4.getWidth();  // ~595.28pt
-	private static final float MARGIN = 32f;
+	private static final float MARGIN = 40f;
 	private static final float CONTENT_WIDTH = PAGE_WIDTH - (MARGIN * 2);
-	private static final float FOOTER_Y = 24f;
-	private static final float MIN_CONTENT_Y = 44f;
+	private static final float FOOTER_Y = 26f;
+	private static final float MIN_CONTENT_Y = 50f;
 
-	private static final Color SLATE_900 = new Color(15, 23, 42);
-	private static final Color SLATE_700 = new Color(51, 65, 85);
-	private static final Color SLATE_500 = new Color(100, 116, 139);
-	private static final Color SLATE_200 = new Color(226, 232, 240);
-	private static final Color SLATE_100 = new Color(241, 245, 249);
-	private static final Color SLATE_50 = new Color(248, 250, 252);
-	private static final Color EMERALD_700 = new Color(4, 120, 87);
-	private static final Color AMBER_700 = new Color(180, 83, 9);
+	private static final Color INK_PRIMARY = new Color(17, 24, 39);       // #111827
+	private static final Color INK_SECONDARY = new Color(55, 65, 81);     // #374151
+	private static final Color INK_MUTED = new Color(107, 114, 128);      // #6B7280
+	private static final Color RULE_STRONG = new Color(31, 41, 55);       // #1F2937
+	private static final Color RULE_LIGHT = new Color(229, 231, 235);     // #E5E7EB
+	private static final Color SURFACE_SUBTLE = new Color(249, 250, 251); // #F9FAFB
+	private static final Color BAR_FILL = new Color(55, 65, 81);          // #374151
+	private static final Color BAR_TRACK = new Color(243, 244, 246);      // #F3F4F6
+
+	private static final Color STATUS_ASSIGNED = new Color(4, 120, 87);
+	private static final Color STATUS_IN_STOCK = new Color(29, 78, 216);
+	private static final Color STATUS_MAINTENANCE = new Color(180, 83, 9);
+	private static final Color STATUS_RETIRED = new Color(156, 163, 175);
 
 	private static final DateTimeFormatter PT_BASE_TS_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 	private static final DateTimeFormatter EN_BASE_TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -100,9 +105,9 @@ public class AssetExecutiveReportPdfService {
 			PdfCursor cursor = new PdfCursor(document, fontBold, fontRegular);
 			cursor.startNewPage();
 
-			drawExecutiveHeader(cursor, context);
-			drawKpiRow(cursor, context);
-			drawBreakdownSection(cursor, context);
+			drawEditorialHeader(cursor, context);
+			drawKpiStrip(cursor, context);
+			drawDistributionSection(cursor, context);
 			drawInventoryTable(cursor, context);
 			cursor.closeStream();
 
@@ -111,78 +116,70 @@ public class AssetExecutiveReportPdfService {
 		}
 	}
 
-	private void drawExecutiveHeader(PdfCursor cursor, PdfReportContext ctx) throws IOException {
+	private void drawEditorialHeader(PdfCursor cursor, PdfReportContext ctx) throws IOException {
 		boolean pt = ctx.portuguese();
-		float headerHeight = ctx.activeFiltersSummary() != null ? 68f : 56f;
 		float topY = cursor.y;
-		float rectY = topY - headerHeight;
+		float rightEdge = MARGIN + CONTENT_WIDTH;
 
-		fillRect(cursor.stream, MARGIN, rectY, CONTENT_WIDTH, headerHeight, SLATE_900);
+		String orgTitle = resolveOrgTitle(ctx);
+		String reportTitle = resolveReportTitle(pt);
 
-		String orgTitle = ctx.organizationName() != null && !ctx.organizationName().isBlank()
-			? ctx.organizationName()
-			: "AssetDock";
-		String reportTitle = pt
-			? "Relatório Executivo do Parque de Ativos"
-			: "Asset Inventory Executive Report";
-		String privacyBadge = ctx.includePersonalData()
+		String line1 = (pt ? "Emissão: " : "Generated: ") + formatTimestamp(ctx.generatedAt(), ctx.timeZone(), pt);
+		String line2 = (pt ? "Emitido por: " : "Issued by: ") + (ctx.issuerEmail() != null ? ctx.issuerEmail() : "—");
+		String line3 = ctx.includePersonalData()
 			? (pt ? "LGPD: Inclui responsável" : "Privacy: Includes assignee")
 			: (pt ? "LGPD: Sem dados pessoais" : "Privacy: Anonymized (No PII)");
-		float badgeW = measureTextWidth(cursor.fontBold, 8f, privacyBadge) + 18f;
-		float badgeX = MARGIN + CONTENT_WIDTH - badgeW - 12f;
+
+		float w1 = measureTextWidth(cursor.fontRegular, 8f, line1);
+		float w2 = measureTextWidth(cursor.fontRegular, 8f, line2);
+		float w3 = measureTextWidth(cursor.fontBold, 7.8f, line3);
+		float rightBlockW = Math.min(270f, Math.max(170f, Math.max(w1, Math.max(w2, w3))));
+		float leftMaxWidth = CONTENT_WIDTH - rightBlockW - 24f;
+
+		String eyebrow = "ASSETDOCK  |  " + orgTitle.toUpperCase(Locale.ROOT);
+		drawText(
+			cursor.stream,
+			cursor.fontBold,
+			7.5f,
+			INK_MUTED,
+			MARGIN,
+			topY - 8f,
+			truncate(cursor.fontBold, 7.5f, eyebrow, leftMaxWidth)
+		);
 
 		drawText(
 			cursor.stream,
 			cursor.fontBold,
-			15f,
-			Color.WHITE,
-			MARGIN + 14f,
-			topY - 22f,
-			truncate(cursor.fontBold, 15f, orgTitle + " — " + reportTitle, CONTENT_WIDTH - badgeW - 36f)
+			17.5f,
+			INK_PRIMARY,
+			MARGIN,
+			topY - 28f,
+			truncate(cursor.fontBold, 17.5f, reportTitle, leftMaxWidth)
 		);
 
-		fillRect(cursor.stream, badgeX, topY - 27f, badgeW, 18f, SLATE_700);
-		drawText(
-			cursor.stream,
-			cursor.fontBold,
-			8f,
-			Color.WHITE,
-			badgeX + 9f,
-			topY - 21f,
-			privacyBadge
-		);
-
-		String formattedTs = formatTimestamp(ctx.generatedAt(), ctx.timeZone(), pt);
-		String metaLine = (pt ? "Emissão: " : "Generated: ") + formattedTs
-			+ "   •   " + (pt ? "Emitido por: " : "Issued by: ") + ctx.issuerEmail()
-			+ "   •   " + (pt ? "Total listado: " : "Listed assets: ") + ctx.assets().size();
+		String subtitle = ctx.activeFiltersSummary() != null
+			? (pt ? "Filtros ativos: " : "Active filters: ") + ctx.activeFiltersSummary()
+			: (pt ? "Visão consolidada do inventário de ativos" : "Consolidated organization asset inventory");
 		drawText(
 			cursor.stream,
 			cursor.fontRegular,
-			8.5f,
-			SLATE_200,
-			MARGIN + 14f,
-			topY - 40f,
-			truncate(cursor.fontRegular, 8.5f, metaLine, CONTENT_WIDTH - 28f)
+			8.2f,
+			INK_MUTED,
+			MARGIN,
+			topY - 43f,
+			truncate(cursor.fontRegular, 8.2f, subtitle, leftMaxWidth)
 		);
 
-		if (ctx.activeFiltersSummary() != null) {
-			String filterLine = (pt ? "Filtros ativos: " : "Active filters: ") + ctx.activeFiltersSummary();
-			drawText(
-				cursor.stream,
-				cursor.fontRegular,
-				8f,
-				SLATE_200,
-				MARGIN + 14f,
-				topY - 54f,
-				truncate(cursor.fontRegular, 8f, filterLine, CONTENT_WIDTH - 28f)
-			);
-		}
+		drawRightAlignedText(cursor.stream, cursor.fontRegular, 8f, INK_SECONDARY, rightEdge, topY - 10f, line1, rightBlockW);
+		drawRightAlignedText(cursor.stream, cursor.fontRegular, 8f, INK_MUTED, rightEdge, topY - 23f, line2, rightBlockW);
+		drawRightAlignedText(cursor.stream, cursor.fontBold, 7.8f, INK_SECONDARY, rightEdge, topY - 36f, line3, rightBlockW);
 
-		cursor.y = rectY - 14f;
+		float ruleY = topY - 54f;
+		drawHorizontalLine(cursor.stream, MARGIN, ruleY, rightEdge, RULE_STRONG, 1.2f);
+		cursor.y = ruleY - 14f;
 	}
 
-	private void drawKpiRow(PdfCursor cursor, PdfReportContext ctx) throws IOException {
+	private void drawKpiStrip(PdfCursor cursor, PdfReportContext ctx) throws IOException {
 		boolean pt = ctx.portuguese();
 		List<Asset> assets = ctx.assets();
 		int total = assets.size();
@@ -211,38 +208,52 @@ public class AssetExecutiveReportPdfService {
 		int operational = assigned + inStock;
 		int operationalPct = total > 0 ? Math.round((operational * 100f) / total) : 0;
 
-		List<KpiItem> cards = List.of(
-			new KpiItem(pt ? "TOTAL DE ATIVOS" : "TOTAL ASSETS", String.valueOf(total), SLATE_900),
-			new KpiItem(pt ? "OPERACIONAIS" : "OPERATIONAL", operational + " (" + operationalPct + "%)", EMERALD_700),
-			new KpiItem(pt ? "ATRIBUÍDOS" : "ASSIGNED", String.valueOf(assigned), SLATE_900),
-			new KpiItem(pt ? "EM ESTOQUE" : "IN STOCK", String.valueOf(inStock), SLATE_900),
-			new KpiItem(pt ? "MANUTENÇÃO" : "MAINTENANCE", String.valueOf(inMaintenance), inMaintenance > 0 ? AMBER_700 : SLATE_900)
+		List<KpiMetric> metrics = List.of(
+			new KpiMetric(pt ? "TOTAL DE ATIVOS" : "TOTAL ASSETS", String.valueOf(total), null),
+			new KpiMetric(pt ? "OPERACIONAIS" : "OPERATIONAL", String.valueOf(operational), "(" + operationalPct + "%)"),
+			new KpiMetric(pt ? "ATRIBUÍDOS" : "ASSIGNED", String.valueOf(assigned), null),
+			new KpiMetric(pt ? "EM ESTOQUE" : "IN STOCK", String.valueOf(inStock), null),
+			new KpiMetric(pt ? "MANUTENÇÃO" : "MAINTENANCE", String.valueOf(inMaintenance), null)
 		);
 
-		float gap = 10f;
-		float cardWidth = (CONTENT_WIDTH - (gap * (cards.size() - 1))) / cards.size();
-		float cardHeight = 46f;
-		float bottomY = cursor.y - cardHeight;
+		float stripH = 44f;
+		float bottomY = cursor.y - stripH;
+		float colW = CONTENT_WIDTH / metrics.size();
 
-		for (int i = 0; i < cards.size(); i++) {
-			KpiItem item = cards.get(i);
-			float x = MARGIN + (i * (cardWidth + gap));
-			fillRect(cursor.stream, x, bottomY, cardWidth, cardHeight, SLATE_50);
-			strokeRect(cursor.stream, x, bottomY, cardWidth, cardHeight, SLATE_200, 0.7f);
-			drawText(cursor.stream, cursor.fontBold, 7.5f, SLATE_500, x + 10f, cursor.y - 14f, item.label());
-			drawText(cursor.stream, cursor.fontBold, 15f, item.accent(), x + 10f, cursor.y - 34f, item.value());
+		for (int i = 0; i < metrics.size(); i++) {
+			float colX = MARGIN + (i * colW);
+			if (i > 0) {
+				drawVerticalLine(cursor.stream, colX, bottomY + 4f, cursor.y - 4f, RULE_LIGHT, 0.5f);
+			}
+			float padX = (i == 0) ? 2f : 14f;
+			KpiMetric m = metrics.get(i);
+			drawText(cursor.stream, cursor.fontBold, 7f, INK_MUTED, colX + padX, cursor.y - 12f, m.label());
+			drawText(cursor.stream, cursor.fontBold, 17f, INK_PRIMARY, colX + padX, cursor.y - 34f, m.value());
+			if (m.suffix() != null) {
+				float valueW = measureTextWidth(cursor.fontBold, 17f, m.value());
+				drawText(cursor.stream, cursor.fontRegular, 9.5f, INK_MUTED, colX + padX + valueW + 5f, cursor.y - 34f, m.suffix());
+			}
 		}
 
-		cursor.y = bottomY - 12f;
+		drawHorizontalLine(cursor.stream, MARGIN, bottomY, MARGIN + CONTENT_WIDTH, RULE_LIGHT, 0.6f);
 
 		String secondarySummary = pt
-			? String.format("Aposentados: %d   •   Garantias vencidas ou vencendo em até 90 dias: %d", retired, expiringSoonOrExpired)
-			: String.format("Retired: %d   •   Warranties expired or expiring within 90 days: %d", retired, expiringSoonOrExpired);
-		drawText(cursor.stream, cursor.fontRegular, 8f, SLATE_500, MARGIN, cursor.y, secondarySummary);
-		cursor.y -= 14f;
+			? String.format("Aposentados: %d   |   Garantias vencidas ou vencendo em 90 dias: %d", retired, expiringSoonOrExpired)
+			: String.format("Retired: %d   |   Warranties expired or expiring within 90 days: %d", retired, expiringSoonOrExpired);
+		drawText(
+			cursor.stream,
+			cursor.fontRegular,
+			7.8f,
+			INK_MUTED,
+			MARGIN,
+			bottomY - 13f,
+			truncate(cursor.fontRegular, 7.8f, secondarySummary, CONTENT_WIDTH)
+		);
+
+		cursor.y = bottomY - 31f;
 	}
 
-	private void drawBreakdownSection(PdfCursor cursor, PdfReportContext ctx) throws IOException {
+	private void drawDistributionSection(PdfCursor cursor, PdfReportContext ctx) throws IOException {
 		if (ctx.assets().isEmpty()) {
 			return;
 		}
@@ -262,81 +273,128 @@ public class AssetExecutiveReportPdfService {
 		);
 
 		int maxRows = Math.max(byCategory.size(), byLocation.size());
-		float gap = 14f;
-		float boxW = (CONTENT_WIDTH - gap) / 2f;
-		float rowH = 14f;
-		float boxH = 22f + (maxRows * rowH) + 6f;
+		float gap = 28f;
+		float colW = (CONTENT_WIDTH - gap) / 2f;
+		float rowH = 16.5f;
+		float headerBlockH = 18f;
+		float sectionH = headerBlockH + (maxRows * rowH) + 6f;
 
-		cursor.ensureSpace(boxH + 16f);
+		cursor.ensureSpace(sectionH + 14f);
 
 		float topY = cursor.y;
-		drawBreakdownBox(cursor, MARGIN, topY, boxW, boxH, pt ? "Distribuição por Categoria" : "Breakdown by Category", byCategory, ctx.assets().size(), rowH);
-		drawBreakdownBox(cursor, MARGIN + boxW + gap, topY, boxW, boxH, pt ? "Distribuição por Localização" : "Breakdown by Location", byLocation, ctx.assets().size(), rowH);
+		drawDistributionColumn(
+			cursor,
+			MARGIN,
+			topY,
+			colW,
+			pt ? "DISTRIBUIÇÃO POR CATEGORIA" : "BREAKDOWN BY CATEGORY",
+			byCategory,
+			ctx.assets().size(),
+			rowH
+		);
+		drawDistributionColumn(
+			cursor,
+			MARGIN + colW + gap,
+			topY,
+			colW,
+			pt ? "DISTRIBUIÇÃO POR LOCALIZAÇÃO" : "BREAKDOWN BY LOCATION",
+			byLocation,
+			ctx.assets().size(),
+			rowH
+		);
 
-		cursor.y = topY - boxH - 16f;
+		cursor.y = topY - sectionH - 14f;
 	}
 
-	private void drawBreakdownBox(
+	private void drawDistributionColumn(
 		PdfCursor cursor,
 		float x,
 		float topY,
 		float width,
-		float height,
 		String title,
 		List<CountSlice> slices,
 		int total,
 		float rowH
 	) throws IOException {
-		float bottomY = topY - height;
-		fillRect(cursor.stream, x, topY - 19f, width, 19f, SLATE_100);
-		strokeRect(cursor.stream, x, bottomY, width, height, SLATE_200, 0.7f);
-		drawHorizontalLine(cursor.stream, x, topY - 19f, x + width, SLATE_200, 0.5f);
-		drawText(cursor.stream, cursor.fontBold, 8.5f, SLATE_900, x + 8f, topY - 13f, title);
+		drawText(cursor.stream, cursor.fontBold, 8f, INK_PRIMARY, x, topY - 10f, title);
+		drawHorizontalLine(cursor.stream, x, topY - 16f, x + width, RULE_STRONG, 0.8f);
 
-		float rowY = topY - 31f;
+		float barW = 56f;
+		float barH = 3.2f;
+		float statsReservedW = 66f;
+		float labelMaxW = width - barW - statsReservedW - 14f;
+
+		float currentTop = topY - 16f;
 		for (CountSlice slice : slices) {
+			float rowBottom = currentTop - rowH;
+			float textY = rowBottom + 5f;
 			int pct = total > 0 ? Math.round((slice.count() * 100f) / total) : 0;
+
 			drawText(
 				cursor.stream,
 				cursor.fontRegular,
-				8f,
-				SLATE_700,
-				x + 8f,
-				rowY,
-				truncate(cursor.fontRegular, 8f, slice.name(), width - 75f)
+				8.2f,
+				INK_SECONDARY,
+				x + 2f,
+				textY,
+				truncate(cursor.fontRegular, 8.2f, slice.name(), labelMaxW)
 			);
-			String countLabel = slice.count() + " (" + pct + "%)";
-			float labelWidth = measureTextWidth(cursor.fontBold, 8f, countLabel);
-			drawText(cursor.stream, cursor.fontBold, 8f, SLATE_900, x + width - 8f - labelWidth, rowY, countLabel);
-			rowY -= rowH;
+
+			float barX = x + width - statsReservedW - barW - 4f;
+			float barY = rowBottom + 6.5f;
+			fillRect(cursor.stream, barX, barY, barW, barH, BAR_TRACK);
+			float filledW = total > 0 ? Math.max(2f, (barW * slice.count()) / total) : 0f;
+			if (filledW > 0f) {
+				fillRect(cursor.stream, barX, barY, filledW, barH, BAR_FILL);
+			}
+
+			String pctLabel = " (" + pct + "%)";
+			float pctW = measureTextWidth(cursor.fontRegular, 7.8f, pctLabel);
+			String countText = String.valueOf(slice.count());
+			float countW = measureTextWidth(cursor.fontBold, 8f, countText);
+
+			float rightEdge = x + width - 2f;
+			drawText(cursor.stream, cursor.fontRegular, 7.8f, INK_MUTED, rightEdge - pctW, textY, pctLabel);
+			drawText(cursor.stream, cursor.fontBold, 8f, INK_PRIMARY, rightEdge - pctW - countW, textY, countText);
+
+			drawHorizontalLine(cursor.stream, x, rowBottom, x + width, RULE_LIGHT, 0.35f);
+			currentTop = rowBottom;
 		}
 	}
 
 	private void drawInventoryTable(PdfCursor cursor, PdfReportContext ctx) throws IOException {
 		boolean pt = ctx.portuguese();
-		cursor.ensureSpace(50f);
+		cursor.ensureSpace(58f);
 
-		drawText(
+		String sectionTitle = pt ? "INVENTÁRIO DETALHADO" : "ASSET INVENTORY DETAILS";
+		int count = ctx.assets().size();
+		String countLabel = pt
+			? (count == 1 ? "1 registro" : count + " registros")
+			: (count == 1 ? "1 record" : count + " records");
+
+		drawText(cursor.stream, cursor.fontBold, 8.5f, INK_PRIMARY, MARGIN, cursor.y - 4f, sectionTitle);
+		drawRightAlignedText(
 			cursor.stream,
-			cursor.fontBold,
-			10.5f,
-			SLATE_900,
-			MARGIN,
-			cursor.y,
-			pt ? "Inventário Detalhado" : "Asset Inventory Details"
+			cursor.fontRegular,
+			8f,
+			INK_MUTED,
+			MARGIN + CONTENT_WIDTH,
+			cursor.y - 4f,
+			countLabel,
+			140f
 		);
-		cursor.y -= 10f;
+		cursor.y -= 12f;
 
 		List<ColumnDef> columns = buildColumns(pt, ctx.includePersonalData());
 		drawTableHeader(cursor, columns);
 
 		if (ctx.assets().isEmpty()) {
-			cursor.y -= 16f;
+			cursor.y -= 18f;
 			drawText(
 				cursor.stream,
 				cursor.fontRegular,
 				8.5f,
-				SLATE_500,
+				INK_MUTED,
 				MARGIN + 6f,
 				cursor.y,
 				pt ? "Nenhum ativo encontrado para os critérios selecionados." : "No assets found for the selected criteria."
@@ -344,43 +402,108 @@ public class AssetExecutiveReportPdfService {
 			return;
 		}
 
-		float rowHeight = 17f;
-		for (int i = 0; i < ctx.assets().size(); i++) {
+		float rowHeight = 19.5f;
+		for (Asset asset : ctx.assets()) {
 			if (cursor.y - rowHeight < MIN_CONTENT_Y) {
 				cursor.startNewPage();
+				drawContinuationHeader(cursor, ctx);
 				drawTableHeader(cursor, columns);
 			}
 
-			Asset asset = ctx.assets().get(i);
 			float rowBottomY = cursor.y - rowHeight;
-			if (i % 2 == 1) {
-				fillRect(cursor.stream, MARGIN, rowBottomY, CONTENT_WIDTH, rowHeight, SLATE_50);
-			}
-
+			float textY = rowBottomY + 6.2f;
 			List<String> values = extractRowValues(asset, ctx);
+
 			float cellX = MARGIN;
 			for (int c = 0; c < columns.size(); c++) {
 				ColumnDef col = columns.get(c);
-				String val = c < values.size() && values.get(c) != null ? values.get(c) : "—";
-				String fitted = truncate(cursor.fontRegular, 7.8f, val, col.width() - 8f);
-				drawText(cursor.stream, cursor.fontRegular, 7.8f, SLATE_900, cellX + 4f, rowBottomY + 5f, fitted);
+				String val = c < values.size() && values.get(c) != null && !values.get(c).isBlank() ? values.get(c) : "—";
+
+				if (col.statusColumn()) {
+					drawCircle(cursor.stream, cellX + 8.5f, rowBottomY + 8.8f, 2.2f, statusColor(asset.status()));
+					String fitted = truncate(cursor.fontRegular, 7.8f, val, col.width() - 21f);
+					drawText(cursor.stream, cursor.fontRegular, 7.8f, INK_PRIMARY, cellX + 15f, textY, fitted);
+				} else if (col.rightAligned()) {
+					drawRightAlignedText(
+						cursor.stream,
+						cursor.fontRegular,
+						7.8f,
+						INK_SECONDARY,
+						cellX + col.width() - 6f,
+						textY,
+						val,
+						col.width() - 12f
+					);
+				} else {
+					PDType1Font rowFont = (c == 0) ? cursor.fontBold : cursor.fontRegular;
+					float fontSize = (c == 1) ? 8f : 7.8f;
+					Color textColor = (c <= 1) ? INK_PRIMARY : INK_SECONDARY;
+					String fitted = truncate(rowFont, fontSize, val, col.width() - 12f);
+					drawText(cursor.stream, rowFont, fontSize, textColor, cellX + 6f, textY, fitted);
+				}
 				cellX += col.width();
 			}
 
-			drawHorizontalLine(cursor.stream, MARGIN, rowBottomY, MARGIN + CONTENT_WIDTH, SLATE_200, 0.4f);
+			drawHorizontalLine(cursor.stream, MARGIN, rowBottomY, MARGIN + CONTENT_WIDTH, RULE_LIGHT, 0.4f);
 			cursor.y = rowBottomY;
 		}
 	}
 
+	private void drawContinuationHeader(PdfCursor cursor, PdfReportContext ctx) throws IOException {
+		boolean pt = ctx.portuguese();
+		String orgTitle = resolveOrgTitle(ctx);
+		String reportTitle = resolveReportTitle(pt);
+		String rightLabel = pt ? "Inventário Detalhado (continuação)" : "Asset Inventory Details (continued)";
+
+		float rightW = measureTextWidth(cursor.fontRegular, 7.8f, rightLabel);
+		drawText(
+			cursor.stream,
+			cursor.fontBold,
+			8f,
+			INK_SECONDARY,
+			MARGIN,
+			cursor.y - 6f,
+			truncate(cursor.fontBold, 8f, orgTitle + " — " + reportTitle, CONTENT_WIDTH - rightW - 20f)
+		);
+		drawRightAlignedText(
+			cursor.stream,
+			cursor.fontRegular,
+			7.8f,
+			INK_MUTED,
+			MARGIN + CONTENT_WIDTH,
+			cursor.y - 6f,
+			rightLabel,
+			220f
+		);
+		drawHorizontalLine(cursor.stream, MARGIN, cursor.y - 13f, MARGIN + CONTENT_WIDTH, RULE_LIGHT, 0.6f);
+		cursor.y -= 21f;
+	}
+
 	private void drawTableHeader(PdfCursor cursor, List<ColumnDef> columns) throws IOException {
-		float headerH = 20f;
+		float headerH = 22f;
 		float bottomY = cursor.y - headerH;
-		fillRect(cursor.stream, MARGIN, bottomY, CONTENT_WIDTH, headerH, SLATE_900);
+		fillRect(cursor.stream, MARGIN, bottomY, CONTENT_WIDTH, headerH, SURFACE_SUBTLE);
+		drawHorizontalLine(cursor.stream, MARGIN, cursor.y, MARGIN + CONTENT_WIDTH, RULE_STRONG, 1.0f);
+		drawHorizontalLine(cursor.stream, MARGIN, bottomY, MARGIN + CONTENT_WIDTH, RULE_STRONG, 0.8f);
 
 		float cellX = MARGIN;
 		for (ColumnDef col : columns) {
-			String label = truncate(cursor.fontBold, 8f, col.label(), col.width() - 8f);
-			drawText(cursor.stream, cursor.fontBold, 8f, Color.WHITE, cellX + 4f, bottomY + 6.5f, label);
+			String upperLabel = col.label().toUpperCase(Locale.ROOT);
+			if (col.rightAligned()) {
+				drawRightAlignedText(
+					cursor.stream,
+					cursor.fontBold,
+					7.2f,
+					INK_SECONDARY,
+					cellX + col.width() - 6f,
+					bottomY + 7.5f,
+					upperLabel,
+					col.width() - 12f
+				);
+			} else {
+				String fitted = truncate(cursor.fontBold, 7.2f, upperLabel, col.width() - 12f);
+				drawText(cursor.stream, cursor.fontBold, 7.2f, INK_SECONDARY, cellX + 6f, bottomY + 7.5f, fitted);
+			}
 			cellX += col.width();
 		}
 
@@ -390,24 +513,24 @@ public class AssetExecutiveReportPdfService {
 	private List<ColumnDef> buildColumns(boolean pt, boolean includePersonalData) {
 		if (includePersonalData) {
 			return List.of(
-				new ColumnDef(pt ? "Tag" : "Tag", 72f),
-				new ColumnDef(pt ? "Ativo" : "Asset", 142f),
-				new ColumnDef(pt ? "Categoria" : "Category", 92f),
-				new ColumnDef(pt ? "Fabricante" : "Manufacturer", 86f),
-				new ColumnDef(pt ? "Localização" : "Location", 96f),
-				new ColumnDef(pt ? "Status" : "Status", 78f),
-				new ColumnDef(pt ? "Responsável" : "Assignee", 125f),
-				new ColumnDef(pt ? "Garantia" : "Warranty", CONTENT_WIDTH - 691f)
+				new ColumnDef(pt ? "Tag" : "Tag", 68f, false, false),
+				new ColumnDef(pt ? "Ativo" : "Asset", 138f, false, false),
+				new ColumnDef(pt ? "Categoria" : "Category", 90f, false, false),
+				new ColumnDef(pt ? "Fabricante" : "Manufacturer", 84f, false, false),
+				new ColumnDef(pt ? "Localização" : "Location", 94f, false, false),
+				new ColumnDef(pt ? "Status" : "Status", 78f, true, false),
+				new ColumnDef(pt ? "Responsável" : "Assignee", 124f, false, false),
+				new ColumnDef(pt ? "Garantia" : "Warranty", CONTENT_WIDTH - 676f, false, true)
 			);
 		}
 		return List.of(
-			new ColumnDef(pt ? "Tag" : "Tag", 78f),
-			new ColumnDef(pt ? "Ativo" : "Asset", 185f),
-			new ColumnDef(pt ? "Categoria" : "Category", 112f),
-			new ColumnDef(pt ? "Fabricante" : "Manufacturer", 104f),
-			new ColumnDef(pt ? "Localização" : "Location", 116f),
-			new ColumnDef(pt ? "Status" : "Status", 92f),
-			new ColumnDef(pt ? "Garantia" : "Warranty", CONTENT_WIDTH - 687f)
+			new ColumnDef(pt ? "Tag" : "Tag", 74f, false, false),
+			new ColumnDef(pt ? "Ativo" : "Asset", 182f, false, false),
+			new ColumnDef(pt ? "Categoria" : "Category", 110f, false, false),
+			new ColumnDef(pt ? "Fabricante" : "Manufacturer", 102f, false, false),
+			new ColumnDef(pt ? "Localização" : "Location", 114f, false, false),
+			new ColumnDef(pt ? "Status" : "Status", 92f, true, false),
+			new ColumnDef(pt ? "Garantia" : "Warranty", CONTENT_WIDTH - 674f, false, true)
 		);
 	}
 
@@ -440,20 +563,20 @@ public class AssetExecutiveReportPdfService {
 		int totalPages = document.getNumberOfPages();
 		String formattedTs = formatTimestamp(ctx.generatedAt(), ctx.timeZone(), pt);
 		String governanceNotice = pt
-			? String.format("Uso interno  •  Emitido por %s em %s  •  Sujeito à LGPD (Lei nº 13.709/2018)", ctx.issuerEmail(), formattedTs)
-			: String.format("Internal use  •  Issued by %s at %s  •  Subject to LGPD / Data Protection", ctx.issuerEmail(), formattedTs);
+			? String.format("Uso interno  |  Emitido por %s em %s  |  Conformidade LGPD (Lei nº 13.709/2018)", ctx.issuerEmail(), formattedTs)
+			: String.format("Internal use  |  Issued by %s at %s  |  Subject to LGPD / Data Protection", ctx.issuerEmail(), formattedTs);
 
 		for (int i = 0; i < totalPages; i++) {
 			PDPage page = document.getPage(i);
 			try (PDPageContentStream footerStream = new PDPageContentStream(
 				document, page, PDPageContentStream.AppendMode.APPEND, true, true
 			)) {
-				drawHorizontalLine(footerStream, MARGIN, FOOTER_Y + 12f, MARGIN + CONTENT_WIDTH, SLATE_200, 0.5f);
+				drawHorizontalLine(footerStream, MARGIN, FOOTER_Y + 12f, MARGIN + CONTENT_WIDTH, RULE_LIGHT, 0.5f);
 				drawText(
 					footerStream,
 					fontRegular,
 					7.5f,
-					SLATE_500,
+					INK_MUTED,
 					MARGIN,
 					FOOTER_Y,
 					truncate(fontRegular, 7.5f, governanceNotice, CONTENT_WIDTH - 100f)
@@ -462,9 +585,19 @@ public class AssetExecutiveReportPdfService {
 					? String.format("Página %d de %d", i + 1, totalPages)
 					: String.format("Page %d of %d", i + 1, totalPages);
 				float w = measureTextWidth(fontRegular, 7.5f, pageLabel);
-				drawText(footerStream, fontRegular, 7.5f, SLATE_500, MARGIN + CONTENT_WIDTH - w, FOOTER_Y, pageLabel);
+				drawText(footerStream, fontRegular, 7.5f, INK_MUTED, MARGIN + CONTENT_WIDTH - w, FOOTER_Y, pageLabel);
 			}
 		}
+	}
+
+	private static String resolveOrgTitle(PdfReportContext ctx) {
+		return ctx.organizationName() != null && !ctx.organizationName().isBlank()
+			? ctx.organizationName().trim()
+			: "AssetDock";
+	}
+
+	private static String resolveReportTitle(boolean pt) {
+		return pt ? "Relatório Executivo do Parque de Ativos" : "Asset Inventory Executive Report";
 	}
 
 	private static String formatTimestamp(Instant generatedAt, ZoneId timeZone, boolean pt) {
@@ -483,6 +616,15 @@ public class AssetExecutiveReportPdfService {
 			case IN_STOCK -> pt ? "Em Estoque" : "In Stock";
 			case IN_MAINTENANCE -> pt ? "Em Manutenção" : "Maintenance";
 			case RETIRED -> pt ? "Aposentado" : "Retired";
+		};
+	}
+
+	private static Color statusColor(AssetStatus status) {
+		return switch (status) {
+			case ASSIGNED -> STATUS_ASSIGNED;
+			case IN_STOCK -> STATUS_IN_STOCK;
+			case IN_MAINTENANCE -> STATUS_MAINTENANCE;
+			case RETIRED -> STATUS_RETIRED;
 		};
 	}
 
@@ -523,19 +665,31 @@ public class AssetExecutiveReportPdfService {
 		stream.fill();
 	}
 
-	private static void strokeRect(PDPageContentStream stream, float x, float y, float w, float h, Color color, float lineWidth) throws IOException {
-		stream.setStrokingColor(color);
-		stream.setLineWidth(lineWidth);
-		stream.addRect(x, y, w, h);
-		stream.stroke();
-	}
-
 	private static void drawHorizontalLine(PDPageContentStream stream, float x1, float y, float x2, Color color, float lineWidth) throws IOException {
 		stream.setStrokingColor(color);
 		stream.setLineWidth(lineWidth);
 		stream.moveTo(x1, y);
 		stream.lineTo(x2, y);
 		stream.stroke();
+	}
+
+	private static void drawVerticalLine(PDPageContentStream stream, float x, float y1, float y2, Color color, float lineWidth) throws IOException {
+		stream.setStrokingColor(color);
+		stream.setLineWidth(lineWidth);
+		stream.moveTo(x, y1);
+		stream.lineTo(x, y2);
+		stream.stroke();
+	}
+
+	private static void drawCircle(PDPageContentStream stream, float cx, float cy, float r, Color color) throws IOException {
+		float k = 0.55228475f * r;
+		stream.setNonStrokingColor(color);
+		stream.moveTo(cx + r, cy);
+		stream.curveTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r);
+		stream.curveTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy);
+		stream.curveTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r);
+		stream.curveTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy);
+		stream.fill();
 	}
 
 	private static void drawText(
@@ -556,6 +710,21 @@ public class AssetExecutiveReportPdfService {
 		stream.endText();
 	}
 
+	private static void drawRightAlignedText(
+		PDPageContentStream stream,
+		PDType1Font font,
+		float size,
+		Color color,
+		float rightEdge,
+		float y,
+		String text,
+		float maxWidth
+	) throws IOException {
+		String fitted = truncate(font, size, text, maxWidth);
+		float w = measureTextWidth(font, size, fitted);
+		drawText(stream, font, size, color, rightEdge - w, y, fitted);
+	}
+
 	private static float measureTextWidth(PDType1Font font, float fontSize, String text) throws IOException {
 		String safe = sanitizeWinAnsi(font, text);
 		return (font.getStringWidth(safe) / 1000f) * fontSize;
@@ -563,6 +732,9 @@ public class AssetExecutiveReportPdfService {
 
 	private static String truncate(PDType1Font font, float fontSize, String rawText, float maxWidth) throws IOException {
 		String text = sanitizeWinAnsi(font, rawText);
+		if (maxWidth <= 0f) {
+			return "";
+		}
 		if (measureTextWidth(font, fontSize, text) <= maxWidth) {
 			return text;
 		}
@@ -599,9 +771,9 @@ public class AssetExecutiveReportPdfService {
 		return sanitized.toString();
 	}
 
-	private record KpiItem(String label, String value, Color accent) {}
+	private record KpiMetric(String label, String value, String suffix) {}
 	private record CountSlice(String name, int count) {}
-	private record ColumnDef(String label, float width) {}
+	private record ColumnDef(String label, float width, boolean statusColumn, boolean rightAligned) {}
 
 	private static final class PdfCursor {
 		private final PDDocument document;
