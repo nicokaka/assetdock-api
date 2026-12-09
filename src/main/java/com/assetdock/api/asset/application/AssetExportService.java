@@ -16,6 +16,7 @@ import com.assetdock.api.organization.domain.Organization;
 import com.assetdock.api.organization.domain.OrganizationRepository;
 import com.assetdock.api.security.auth.AuthenticatedUserPrincipal;
 import com.assetdock.api.security.auth.TenantAccessService;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -77,6 +78,8 @@ public class AssetExportService {
 		this.clock = clock;
 	}
 
+	public record ExportedAssetFile(byte[] content, String contentType, String fileName) {}
+
 	@Transactional(readOnly = true)
 	public void validateAccess(AuthenticatedUserPrincipal actor) {
 		UUID organizationId = requireActorOrganizationId(actor);
@@ -85,11 +88,12 @@ public class AssetExportService {
 
 	@Transactional
 	public void exportCsv(AuthenticatedUserPrincipal actor, OutputStream outputStream) throws IOException {
-		export(
+		ExportedAssetFile file = executeExport(
 			actor,
-			new AssetExportRequest(AssetExportFormat.CSV, false, "en", null, null, null, null),
-			outputStream
+			new AssetExportRequest(AssetExportFormat.CSV, false, "en", null, null, null, null)
 		);
+		outputStream.write(file.content());
+		outputStream.flush();
 	}
 
 	@Transactional
@@ -97,6 +101,23 @@ public class AssetExportService {
 		AuthenticatedUserPrincipal actor,
 		AssetExportRequest request,
 		OutputStream outputStream
+	) throws IOException {
+		ExportedAssetFile file = executeExport(actor, request);
+		outputStream.write(file.content());
+		outputStream.flush();
+	}
+
+	@Transactional
+	public ExportedAssetFile exportFile(
+		AuthenticatedUserPrincipal actor,
+		AssetExportRequest request
+	) throws IOException {
+		return executeExport(actor, request);
+	}
+
+	private ExportedAssetFile executeExport(
+		AuthenticatedUserPrincipal actor,
+		AssetExportRequest request
 	) throws IOException {
 		UUID organizationId = requireActorOrganizationId(actor);
 		tenantAccessService.requireAssetExportAccess(actor, organizationId);
@@ -126,11 +147,12 @@ public class AssetExportService {
 			request.format() == AssetExportFormat.CSV ? Integer.MAX_VALUE : MAX_PDF_XLSX_ROWS
 		);
 
+		ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 		switch (request.format()) {
-			case CSV -> writeCsv(outputStream, assets, categories, manufacturers, locations, pt, request.includePersonalData());
-			case XLSX -> writeXlsx(outputStream, assets, categories, manufacturers, locations, pt, request.includePersonalData());
+			case CSV -> writeCsv(buffer, assets, categories, manufacturers, locations, pt, request.includePersonalData());
+			case XLSX -> writeXlsx(buffer, assets, categories, manufacturers, locations, pt, request.includePersonalData());
 			case PDF -> writePdf(
-				outputStream,
+				buffer,
 				organizationId,
 				actor,
 				request,
@@ -152,6 +174,13 @@ public class AssetExportService {
 			normalizedSearch,
 			assets.size()
 		);
+
+		String fileName = switch (request.format()) {
+			case PDF -> "assets-report.pdf";
+			case XLSX -> "assets-export.xlsx";
+			case CSV -> "assets-export.csv";
+		};
+		return new ExportedAssetFile(buffer.toByteArray(), request.format().contentType(), fileName);
 	}
 
 	private List<Asset> loadFilteredAssets(

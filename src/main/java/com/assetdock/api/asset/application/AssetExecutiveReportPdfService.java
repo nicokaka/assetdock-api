@@ -22,6 +22,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdfwriter.compress.CompressParameters;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -78,7 +79,7 @@ public class AssetExecutiveReportPdfService {
 			cursor.closeStream();
 
 			drawFooters(document, fontRegular, context);
-			document.save(outputStream);
+			document.save(outputStream, CompressParameters.NO_COMPRESSION);
 		}
 	}
 

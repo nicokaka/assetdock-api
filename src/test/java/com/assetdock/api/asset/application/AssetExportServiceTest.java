@@ -34,6 +34,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +45,8 @@ import org.springframework.security.access.AccessDeniedException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -225,15 +228,41 @@ class AssetExportServiceTest {
 		);
 
 		byte[] pdfBytes = output.toByteArray();
-		assertThat(new String(pdfBytes, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+		assertThat(new String(pdfBytes, 0, 8, StandardCharsets.US_ASCII)).isEqualTo("%PDF-1.4");
+		assertThat(new String(pdfBytes, StandardCharsets.US_ASCII).trim()).endsWith("%%EOF");
 		try (PDDocument doc = Loader.loadPDF(pdfBytes)) {
 			assertThat(doc.getNumberOfPages()).isGreaterThanOrEqualTo(1);
+			String extractedText = new PDFTextStripper().getText(doc);
+			assertThat(extractedText)
+				.contains("Relatório Executivo do Parque de Ativos")
+				.contains("AST-001")
+				.doesNotContain("Luciana Oliveira");
 		}
 
 		ArgumentCaptor<AuditLogCommand> auditCaptor = ArgumentCaptor.forClass(AuditLogCommand.class);
 		verify(auditLogService).recordInCurrentTransaction(auditCaptor.capture());
 		assertThat(auditCaptor.getValue().eventType()).isEqualTo(AuditEventType.ASSET_EXPORTED);
 		assertThat(auditCaptor.getValue().details()).containsEntry("format", "PDF");
+	}
+
+	@Test
+	void doesNotWriteOutputBytesWhenAuditRecordingFails() {
+		AuthenticatedUserPrincipal actor = orgAdmin();
+		mockCatalogsAndAsset("Luciana Oliveira");
+		when(organizationRepository.findById(ORG_1))
+			.thenReturn(Optional.of(new Organization(ORG_1, "Hebron Farmacêutica", "hebron", FIXED_CLOCK.instant(), FIXED_CLOCK.instant())));
+		doThrow(new RuntimeException("audit failed"))
+			.when(auditLogService)
+			.recordInCurrentTransaction(any(AuditLogCommand.class));
+
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		assertThatThrownBy(() -> assetExportService.export(
+			actor,
+			new AssetExportRequest(AssetExportFormat.PDF, false, "pt-BR", null, null, null, null),
+			output
+		)).isInstanceOf(RuntimeException.class);
+
+		assertThat(output.toByteArray()).isEmpty();
 	}
 
 	@Test

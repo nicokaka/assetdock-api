@@ -4,9 +4,11 @@ import com.assetdock.api.asset.application.AssetExportFormat;
 import com.assetdock.api.asset.application.AssetExportRequest;
 import com.assetdock.api.asset.application.AssetExportService;
 import com.assetdock.api.security.auth.AuthenticatedUserPrincipal;
-import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,7 +26,7 @@ public class AssetExportController {
 	}
 
 	@GetMapping
-	public void exportAssets(
+	public ResponseEntity<byte[]> exportAssets(
 		@AuthenticationPrincipal AuthenticatedUserPrincipal principal,
 		@RequestParam(required = false, defaultValue = "csv") String format,
 		@RequestParam(required = false, defaultValue = "false") boolean includePersonalData,
@@ -32,22 +34,12 @@ public class AssetExportController {
 		@RequestParam(required = false) String status,
 		@RequestParam(required = false) String search,
 		@RequestParam(required = false) UUID categoryId,
-		@RequestParam(required = false) UUID locationId,
-		HttpServletResponse response
+		@RequestParam(required = false) UUID locationId
 	) throws IOException {
 		assetExportService.validateAccess(principal);
 		AssetExportFormat exportFormat = AssetExportFormat.fromParam(format);
 
-		String fileName = switch (exportFormat) {
-			case PDF -> "assets-report.pdf";
-			case XLSX -> "assets-export.xlsx";
-			case CSV -> "assets-export.csv";
-		};
-
-		response.setContentType(exportFormat.contentType());
-		response.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
-
-		assetExportService.export(
+		AssetExportService.ExportedAssetFile file = assetExportService.exportFile(
 			principal,
 			new AssetExportRequest(
 				exportFormat,
@@ -57,8 +49,13 @@ public class AssetExportController {
 				search,
 				categoryId,
 				locationId
-			),
-			response.getOutputStream()
+			)
 		);
+
+		return ResponseEntity.ok()
+			.contentType(MediaType.parseMediaType(file.contentType()))
+			.contentLength(file.content().length)
+			.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + file.fileName() + "\"")
+			.body(file.content());
 	}
 }
