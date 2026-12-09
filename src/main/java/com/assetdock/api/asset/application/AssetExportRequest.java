@@ -9,6 +9,18 @@ public record AssetExportRequest(
 	String status,
 	String search,
 	UUID categoryId,
-	UUID locationId
+	UUID locationId,
+	String timeZone
 ) {
+	public AssetExportRequest(
+		AssetExportFormat format,
+		boolean includePersonalData,
+		String lang,
+		String status,
+		String search,
+		UUID categoryId,
+		UUID locationId
+	) {
+		this(format, includePersonalData, lang, status, search, categoryId, locationId, null);
+	}
 }

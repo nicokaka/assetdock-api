@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,10 +45,9 @@ public class AssetExecutiveReportPdfService {
 	private static final Color EMERALD_700 = new Color(4, 120, 87);
 	private static final Color AMBER_700 = new Color(180, 83, 9);
 
-	private static final DateTimeFormatter PT_TS_FMT =
-		DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("UTC"));
-	private static final DateTimeFormatter EN_TS_FMT =
-		DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneId.of("UTC"));
+	private static final DateTimeFormatter PT_BASE_TS_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+	private static final DateTimeFormatter EN_BASE_TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+	private static final DateTimeFormatter OFFSET_FMT = DateTimeFormatter.ofPattern("xxx");
 	private static final DateTimeFormatter PT_DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 	private static final DateTimeFormatter EN_DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -55,6 +55,7 @@ public class AssetExecutiveReportPdfService {
 		String organizationName,
 		String issuerEmail,
 		Instant generatedAt,
+		ZoneId timeZone,
 		boolean portuguese,
 		boolean includePersonalData,
 		String activeFiltersSummary,
@@ -62,7 +63,34 @@ public class AssetExecutiveReportPdfService {
 		Map<UUID, String> categoriesById,
 		Map<UUID, String> manufacturersById,
 		Map<UUID, String> locationsById
-	) {}
+	) {
+		public PdfReportContext(
+			String organizationName,
+			String issuerEmail,
+			Instant generatedAt,
+			boolean portuguese,
+			boolean includePersonalData,
+			String activeFiltersSummary,
+			List<Asset> assets,
+			Map<UUID, String> categoriesById,
+			Map<UUID, String> manufacturersById,
+			Map<UUID, String> locationsById
+		) {
+			this(
+				organizationName,
+				issuerEmail,
+				generatedAt,
+				ZoneOffset.UTC,
+				portuguese,
+				includePersonalData,
+				activeFiltersSummary,
+				assets,
+				categoriesById,
+				manufacturersById,
+				locationsById
+			);
+		}
+	}
 
 	public void generate(OutputStream outputStream, PdfReportContext context) throws IOException {
 		PDType1Font fontBold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
@@ -97,6 +125,12 @@ public class AssetExecutiveReportPdfService {
 		String reportTitle = pt
 			? "Relatório Executivo do Parque de Ativos"
 			: "Asset Inventory Executive Report";
+		String privacyBadge = ctx.includePersonalData()
+			? (pt ? "LGPD: Inclui responsável" : "Privacy: Includes assignee")
+			: (pt ? "LGPD: Sem dados pessoais" : "Privacy: Anonymized (No PII)");
+		float badgeW = measureTextWidth(cursor.fontBold, 8f, privacyBadge) + 18f;
+		float badgeX = MARGIN + CONTENT_WIDTH - badgeW - 12f;
+
 		drawText(
 			cursor.stream,
 			cursor.fontBold,
@@ -104,26 +138,21 @@ public class AssetExecutiveReportPdfService {
 			Color.WHITE,
 			MARGIN + 14f,
 			topY - 22f,
-			truncate(cursor.fontBold, 15f, orgTitle + " — " + reportTitle, CONTENT_WIDTH - 220f)
+			truncate(cursor.fontBold, 15f, orgTitle + " — " + reportTitle, CONTENT_WIDTH - badgeW - 36f)
 		);
 
-		String privacyBadge = ctx.includePersonalData()
-			? (pt ? "LGPD: Inclui responsável" : "Privacy: Includes assignee")
-			: (pt ? "LGPD: Sem dados pessoais" : "Privacy: Anonymized (No PII)");
-		float badgeW = 152f;
-		float badgeX = MARGIN + CONTENT_WIDTH - badgeW - 12f;
 		fillRect(cursor.stream, badgeX, topY - 27f, badgeW, 18f, SLATE_700);
 		drawText(
 			cursor.stream,
 			cursor.fontBold,
 			8f,
 			Color.WHITE,
-			badgeX + 8f,
+			badgeX + 9f,
 			topY - 21f,
 			privacyBadge
 		);
 
-		String formattedTs = (pt ? PT_TS_FMT : EN_TS_FMT).format(ctx.generatedAt()) + (pt ? " UTC" : "");
+		String formattedTs = formatTimestamp(ctx.generatedAt(), ctx.timeZone(), pt);
 		String metaLine = (pt ? "Emissão: " : "Generated: ") + formattedTs
 			+ "   •   " + (pt ? "Emitido por: " : "Issued by: ") + ctx.issuerEmail()
 			+ "   •   " + (pt ? "Total listado: " : "Listed assets: ") + ctx.assets().size();
@@ -163,7 +192,8 @@ public class AssetExecutiveReportPdfService {
 		int retired = 0;
 		int expiringSoonOrExpired = 0;
 
-		LocalDate today = LocalDate.ofInstant(ctx.generatedAt(), ZoneId.of("UTC"));
+		ZoneId zone = ctx.timeZone() != null ? ctx.timeZone() : ZoneOffset.UTC;
+		LocalDate today = LocalDate.ofInstant(ctx.generatedAt(), zone);
 		LocalDate in90Days = today.plusDays(90);
 
 		for (Asset a : assets) {
@@ -258,8 +288,9 @@ public class AssetExecutiveReportPdfService {
 		float rowH
 	) throws IOException {
 		float bottomY = topY - height;
-		strokeRect(cursor.stream, x, bottomY, width, height, SLATE_200, 0.7f);
 		fillRect(cursor.stream, x, topY - 19f, width, 19f, SLATE_100);
+		strokeRect(cursor.stream, x, bottomY, width, height, SLATE_200, 0.7f);
+		drawHorizontalLine(cursor.stream, x, topY - 19f, x + width, SLATE_200, 0.5f);
 		drawText(cursor.stream, cursor.fontBold, 8.5f, SLATE_900, x + 8f, topY - 13f, title);
 
 		float rowY = topY - 31f;
@@ -407,7 +438,7 @@ public class AssetExecutiveReportPdfService {
 	private void drawFooters(PDDocument document, PDType1Font fontRegular, PdfReportContext ctx) throws IOException {
 		boolean pt = ctx.portuguese();
 		int totalPages = document.getNumberOfPages();
-		String formattedTs = (pt ? PT_TS_FMT : EN_TS_FMT).format(ctx.generatedAt()) + (pt ? " UTC" : "");
+		String formattedTs = formatTimestamp(ctx.generatedAt(), ctx.timeZone(), pt);
 		String governanceNotice = pt
 			? String.format("Uso interno  •  Emitido por %s em %s  •  Sujeito à LGPD (Lei nº 13.709/2018)", ctx.issuerEmail(), formattedTs)
 			: String.format("Internal use  •  Issued by %s at %s  •  Subject to LGPD / Data Protection", ctx.issuerEmail(), formattedTs);
@@ -434,6 +465,16 @@ public class AssetExecutiveReportPdfService {
 				drawText(footerStream, fontRegular, 7.5f, SLATE_500, MARGIN + CONTENT_WIDTH - w, FOOTER_Y, pageLabel);
 			}
 		}
+	}
+
+	private static String formatTimestamp(Instant generatedAt, ZoneId timeZone, boolean pt) {
+		ZoneId zone = timeZone != null ? timeZone : ZoneOffset.UTC;
+		String base = (pt ? PT_BASE_TS_FMT : EN_BASE_TS_FMT).withZone(zone).format(generatedAt);
+		if (ZoneOffset.UTC.equals(zone) || "UTC".equalsIgnoreCase(zone.getId()) || "Z".equalsIgnoreCase(zone.getId())) {
+			return base + " UTC";
+		}
+		String offset = OFFSET_FMT.withZone(zone).format(generatedAt);
+		return base + " (" + offset + ")";
 	}
 
 	private static String localizeStatus(AssetStatus status, boolean pt) {

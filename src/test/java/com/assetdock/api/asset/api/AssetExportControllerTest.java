@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -137,7 +138,8 @@ class AssetExportControllerTest {
 
 		MvcResult result = mockMvc.perform(get("/assets/export")
 				.param("format", "pdf")
-				.param("lang", "pt-BR"))
+				.param("lang", "pt-BR")
+				.param("tz", "America/Sao_Paulo"))
 			.andExpect(status().isOk())
 			.andExpect(header().string(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PDF_VALUE))
 			.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"assets-report.pdf\""))
@@ -151,6 +153,8 @@ class AssetExportControllerTest {
 
 		try (PDDocument doc = Loader.loadPDF(bytes)) {
 			assertThat(doc.getNumberOfPages()).isEqualTo(1);
+			String text = new PDFTextStripper().getText(doc);
+			assertThat(text).contains("01/06/2026 11:30 (-03:00)");
 		}
 	}
 

@@ -10,6 +10,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdfwriter.compress.CompressParameters;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -68,7 +69,7 @@ public class AssetLabelService {
             }
 
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            document.save(outputStream);
+            document.save(outputStream, CompressParameters.NO_COMPRESSION);
             return outputStream.toByteArray();
         } catch (Exception e) {
             throw new RuntimeException("Failed to generate Label PDF", e);
